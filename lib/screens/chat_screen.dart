@@ -19,20 +19,45 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final TextEditingController messageController =
-  TextEditingController();
+      TextEditingController();
+
+  final currentUser = FirebaseAuth.instance.currentUser!;
+
+  @override
+  void initState() {
+    super.initState();
+    markMessagesAsSeen();
+  }
+
+  Future<void> markMessagesAsSeen() async {
+    final snapshot = await FirebaseFirestore.instance
+        .collection("messages")
+        .where("senderId", isEqualTo: widget.receiverId)
+        .where("receiverId", isEqualTo: currentUser.uid)
+        .where("seen", isEqualTo: false)
+        .get();
+    for (final doc in snapshot.docs) {
+      await doc.reference.update({
+        "seen": true,
+        "seenAt": FieldValue.serverTimestamp(),
+      });
+    }
+  }
 
   Future<void> sendMessage() async {
     final text = messageController.text.trim();
 
     if (text.isEmpty) return;
 
-    final currentUser = FirebaseAuth.instance.currentUser!;
-
-    await FirebaseFirestore.instance.collection("messages").add({
+    await FirebaseFirestore.instance
+        .collection("messages")
+        .add({
       "senderId": currentUser.uid,
       "receiverId": widget.receiverId,
       "message": text,
       "timestamp": FieldValue.serverTimestamp(),
+      "seen": false,
+      "seenAt": null,
     });
 
     messageController.clear();
@@ -43,11 +68,8 @@ class _ChatScreenState extends State<ChatScreen> {
     messageController.dispose();
     super.dispose();
   }
-
   @override
   Widget build(BuildContext context) {
-    final currentUser = FirebaseAuth.instance.currentUser!;
-
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.receiverName),
@@ -76,15 +98,18 @@ class _ChatScreenState extends State<ChatScreen> {
                 }
 
                 final messages = snapshot.data!.docs.where((doc) {
-                  final data = doc.data() as Map<String, dynamic>;
+                  final data =
+                      doc.data() as Map<String, dynamic>;
 
-                  return (data["senderId"] == currentUser.uid &&
-                      data["receiverId"] ==
-                          widget.receiverId) ||
-                      (data["senderId"] ==
-                          widget.receiverId &&
+                  return (data["senderId"] ==
+                              currentUser.uid &&
                           data["receiverId"] ==
-                              currentUser.uid);
+                              widget.receiverId) ||
+
+                      (data["senderId"] ==
+                              widget.receiverId &&
+                        data["receiverId"] ==
+                            currentUser.uid);
                 }).toList();
 
                 if (messages.isEmpty) {
@@ -98,72 +123,87 @@ class _ChatScreenState extends State<ChatScreen> {
                   padding: const EdgeInsets.all(10),
                   itemCount: messages.length,
                   itemBuilder: (context, index) {
-                    final data =
-                    messages[index].data() as Map<String, dynamic>;
+                    final data = messages[index].data()
+                        as Map<String, dynamic>;
 
                     final isMe =
                         data["senderId"] == currentUser.uid;
 
-                    String time = "";
+                    final timestamp =
+                        data["timestamp"] as Timestamp?;
 
-                    if (data["timestamp"] != null) {
-                      final date =
-                      (data["timestamp"] as Timestamp).toDate();
-                      time =
-                          DateFormat("hh:mm a").format(date);
-                    }
-
-                    return Align(
-                      alignment: isMe
-                          ? Alignment.centerRight
-                          : Alignment.centerLeft,
-                      child: Container(
-                        constraints:
-                        const BoxConstraints(maxWidth: 280),
-                        margin: const EdgeInsets.symmetric(
-                          vertical: 5,
-                        ),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: isMe
-                              ? Colors.blue
-                              : Colors.grey.shade300,
-                          borderRadius:
+                    final time = timestamp != null
+                        ? DateFormat("hh:mm a")
+                            .format(timestamp.toDate())
+                        : "";
+                return Align(
+                  alignment: isMe
+                      ? Alignment.centerRight
+                      : Alignment.centerLeft,
+                  child: Container(
+                    constraints: const BoxConstraints(
+                      maxWidth: 280,
+                    ),
+                    margin: const EdgeInsets.symmetric(
+                      vertical: 5,
+                    ),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: isMe
+                          ? Colors.blue
+                          : Colors.grey.shade300,
+                      borderRadius:
                           BorderRadius.circular(16),
-                        ),
-                        child: Column(
-                          crossAxisAlignment:
+                    ),
+                    child: Column(
+                      crossAxisAlignment:
                           CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          data["message"] ?? "",
+                          style: TextStyle(
+                            fontSize: 16,
+                            color: isMe
+                                ? Colors.white
+                                : Colors.black,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              data["message"] ?? "",
-                              style: TextStyle(
-                                color: isMe
-                                    ? Colors.white
-                                    : Colors.black,
-                                fontSize: 16,
-                              ),
-                            ),
-                            const SizedBox(height: 5),
                             Text(
                               time,
                               style: TextStyle(
-                                fontSize: 10,
+                                fontSize: 11,
                                 color: isMe
                                     ? Colors.white70
                                     : Colors.black54,
                               ),
                             ),
-                          ],
-                        ),
+                            if (isMe) ...[
+                              const SizedBox(width: 5),
+                              Icon(
+                                data["seen"] == true
+                                    ? Icons.done_all
+                                    : Icons.done,
+                                size: 16,
+                                color: data["seen"] == true
+                                    ? Colors.lightBlueAccent
+                                    : Colors.white70,
+                              ),
+                            ],
+                           ],
+                          ),
+                        ],
                       ),
-                    );
-                  },
-                );
-              },
-            ),
+                    ),
+                  );
+                },
+              );
+            },
           ),
-
+        ),
           Container(
             padding: const EdgeInsets.all(10),
             child: Row(
@@ -174,10 +214,11 @@ class _ChatScreenState extends State<ChatScreen> {
                     decoration: InputDecoration(
                       hintText: "Type a message...",
                       border: OutlineInputBorder(
-                        borderRadius:
-                        BorderRadius.circular(30),
+                        borderRadius: BorderRadius.circular(30),
                       ),
                     ),
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => sendMessage(),
                   ),
                 ),
                 const SizedBox(width: 10),

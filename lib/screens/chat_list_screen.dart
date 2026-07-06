@@ -47,25 +47,102 @@ class ChatListScreen extends StatelessWidget {
             itemBuilder: (context, index) {
               final data =
               users[index].data() as Map<String, dynamic>;
+              return StreamBuilder<QuerySnapshot>(
+                stream: FirebaseFirestore.instance
+                    .collection("messages")
+                    .orderBy("timestamp", descending: true)
+                    .snapshots(),
+                builder: (context, msgSnapshot) {
+                  String lastMessage = "No messages";
+                  String lastTime = "";
 
-              return ListTile(
-                leading: const CircleAvatar(
-                  child: Icon(Icons.person),
-                ),
-                title: Text(data["name"] ?? "User"),
-                subtitle: Text(data["email"] ?? ""),
-                trailing: const Icon(Icons.chat),
+                  if (msgSnapshot.hasData) {
+                    for (var doc in msgSnapshot.data!.docs) {
+                      final msg = doc.data() as Map<String, dynamic>;
 
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => ChatScreen(
-                        receiverId: users[index].id,
-                        receiverName: data["name"] ?? "User",
-                      ),
-                    ),
-                  );
+                      final isChat =
+                          (msg["senderId"] == currentUser!.uid &&
+                              msg["receiverId"] == users[index].id) ||
+                          (msg["senderId"] == users[index].id &&
+                              msg["receiverId"] == currentUser.uid);
+
+                      if (isChat) {
+                        lastMessage = msg["message"] ?? "";
+
+                        if (msg["timestamp"] != null) {
+                          final date =
+                              (msg["timestamp"] as Timestamp).toDate();
+                          lastTime =
+                              TimeOfDay.fromDateTime(date).format(context);
+                        }
+
+                        break;
+                     }
+                   }
+                 }
+
+                 return ListTile(
+                   leading: const CircleAvatar(
+                     child: Icon(Icons.person),
+                   ),
+                   title: Text(data["name"] ?? "User"),
+                   subtitle: Text(
+                     lastMessage,
+                     maxLines: 1,
+                     overflow: TextOverflow.ellipsis,
+                   ),
+                     trailing: StreamBuilder<QuerySnapshot>(
+                     stream: FirebaseFirestore.instance
+                         .collection("messages")
+                         .where("senderId", isEqualTo: users[index].id)
+                         .where("receiverId", isEqualTo: currentUser!.uid)
+                         .where("seen", isEqualTo: false)
+                         .snapshots(),
+                     builder: (context, unreadSnapshot) {
+                       final unreadCount = unreadSnapshot.data?.docs.length ?? 0;
+
+                       return Column(
+                         mainAxisAlignment: MainAxisAlignment.center,
+                         crossAxisAlignment: CrossAxisAlignment.end,
+                         children: [
+                           Text(
+                             lastTime,
+                             style: const TextStyle(fontSize: 12),
+                           ),
+                           const SizedBox(height: 4),
+                           if (unreadCount > 0)
+                             Container(
+                               padding: const EdgeInsets.all(6),
+                               decoration: const BoxDecoration(
+                                 color: Colors.green,
+                                 shape: BoxShape.circle,
+                               ),
+                               child: Text(
+                                 unreadCount.toString(),
+                                 style: const TextStyle(
+                                   color: Colors.white,
+                                   fontSize: 11,
+                                   fontWeight: FontWeight.bold,
+                                 ),
+                               ),
+                             ),
+                         ],
+                       );
+                     },
+                   ),
+
+                   onTap: () {
+                     Navigator.push(
+                       context,
+                       MaterialPageRoute(
+                         builder: (_) => ChatScreen(
+                           receiverId: users[index].id,
+                           receiverName: data["name"] ?? "User",
+                         ),
+                       ),
+                     );
+                   },
+                 );
                 },
               );
             },
