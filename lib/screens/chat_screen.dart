@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
+import 'package:lottie/lottie.dart';
 
 class ChatScreen extends StatefulWidget {
   final String receiverId;
@@ -72,8 +73,72 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.receiverName),
-        centerTitle: true,
+        centerTitle: false,
+        title: StreamBuilder<DocumentSnapshot>(
+          stream: FirebaseFirestore.instance
+              .collection("users")
+              .doc(widget.receiverId)
+              .snapshots(),
+          builder: (context, snapshot) {
+            if (!snapshot.hasData) {
+              return Text(widget.receiverName);
+            }
+
+            final data = snapshot.data!.data() as Map<String, dynamic>?;
+            final isOnline = data?["isOnline"] ?? false;
+            final isTyping = data?["isTyping"] ?? false;
+            final lastSeen = data?["lastSeen"] as Timestamp?;
+
+            String status = "Offline";
+
+            if (isOnline) {
+              status = "🟢 Online";
+            } else if (lastSeen != null) {
+              status =
+              "Last seen ${TimeOfDay.fromDateTime(lastSeen.toDate()).format(context)}";
+            }
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  widget.receiverName,
+                  style: const TextStyle(fontSize: 18),
+                ),
+
+                if (isTyping)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Lottie.asset(
+                        'assets/animations/writing_hand.json',
+                        width: 24,
+                        height: 24,
+                        repeat: true,
+                      ),
+                      const SizedBox(width: 4),
+                      const Text(
+                        "Writing...",
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                Text(
+                  status,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Colors.white70,
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
       ),
       body: Column(
         children: [
@@ -211,12 +276,23 @@ class _ChatScreenState extends State<ChatScreen> {
                 Expanded(
                   child: TextField(
                     controller: messageController,
+
+                    onChanged: (value) async {
+                      await FirebaseFirestore.instance
+                          .collection("users")
+                          .doc(currentUser.uid)
+                          .update({
+                        "isTyping": value.trim().isNotEmpty,
+                      });
+                    },
+
                     decoration: InputDecoration(
                       hintText: "Type a message...",
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(30),
                       ),
                     ),
+
                     textInputAction: TextInputAction.send,
                     onSubmitted: (_) => sendMessage(),
                   ),

@@ -65,7 +65,7 @@ class _LoginScreenState extends State<LoginScreen> {
         "uid": userCredential.user!.uid,
         "name": _emailController.text.trim().split("@").first,
         "email": _emailController.text.trim(),
-        "status": "online",
+        "isOnline": true,
         "lastSeen": FieldValue.serverTimestamp(),
       });
 
